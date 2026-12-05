@@ -25,6 +25,21 @@ Wizards for Payload: gated step-by-step flows, one question per screen with Yes 
   - your code steps rendered with `next` and `back`;
   - a step with a blank question, stop message or option label shows an alert in place of the step, with no way to answer it;
   - state in memory only.
+- **Button labels:** `labels.next` and `labels.back` take a string (default 'Next' and 'Back') or a function that names the button after the screen it goes to. The function gets `{ index, total, current, target }`. `current` and `target` are slots: `{ step }` for a question or `{ code }` for a code step. `target` is undefined for Next on the last screen and for Back on the first. The button's accessible name is the text you return.
+
+  ```tsx
+  <Wizard
+    slots={slots}
+    renderCode={renderCode}
+    onFinish={onFinish}
+    labels={{
+      next: ({ target }) => (target ? `Next: ${'step' in target ? target.step.question : target.code}` : 'Finish'),
+      back: ({ target }) => (target && 'step' in target ? `Back to ${target.step.question}` : 'Back'),
+    }}
+  />
+  ```
+
+  Next shows on information steps. Code steps draw their own Next through the `next` they are given.
 - **The answers are checked on the server, not trusted.** Call `answersFor(payload, { flow, answers, req })` before acting. It refuses:
   - a No, or a stopping choice;
   - a step whose question, stop message or an option label is blank in the language asked for (`blankStep`), so nobody is recorded agreeing to text they weren't shown;

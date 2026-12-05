@@ -20,11 +20,26 @@ export type CodeStepContext = {
 
 export type WizardResult = { answers: Answer[]; values: Record<string, unknown> }
 
+/** What a Next or Back label function is told. */
+export type WizardNavContext = {
+  /** Position of the screen the button is on, from 0. */
+  index: number
+  /** How many screens the flow has. */
+  total: number
+  /** The slot on screen now. A step has `step.question`, a code slot has `code`. */
+  current: WizardSlot
+  /** The slot the button goes to. Undefined for Next on the last screen (it finishes the flow) and for Back on the first. */
+  target: WizardSlot | undefined
+}
+
+/** A fixed string, or a function that names the button from where it goes. The visible text is also the accessible name. */
+export type WizardNavLabel = string | ((ctx: WizardNavContext) => string)
+
 export type WizardLabels = {
   yes: string
   no: string
-  next: string
-  back: string
+  next: WizardNavLabel
+  back: WizardNavLabel
   stepOf: (n: number, m: number) => string
   /** Shown when a code slot has no renderer. That's a bug in the site, not something the person can fix. */
   missingCode: (code: string) => string
@@ -56,6 +71,10 @@ export const defaultLabels: WizardLabels = {
 }
 
 const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '0.5rem 1rem' }
+
+function resolveNav(label: WizardNavLabel, ctx: WizardNavContext): string {
+  return typeof label === 'function' ? label(ctx) : label
+}
 
 function isCode(slot: WizardSlot): slot is { code: string } {
   return 'code' in slot
@@ -157,10 +176,17 @@ export function Wizard({ slots, renderCode, onFinish, labels: labelOverrides, }:
   const blank = !isCode(slot) && isBlankStep(slot.step)
   const alertText = blank ? labels.blankStep : error
 
+  const navContext = (to: number): WizardNavContext => ({
+    index,
+    total: slots.length,
+    current: slot,
+    target: slots[to],
+  })
+
   const backButton =
     index > 0 ? (
       <button type="button" style={buttonStyle} onClick={back} disabled={disabled} className="wizard-back">
-        {labels.back}
+        {resolveNav(labels.back, navContext(index - 1))}
       </button>
     ) : null
 
@@ -267,7 +293,7 @@ export function Wizard({ slots, renderCode, onFinish, labels: labelOverrides, }:
       {step.kind === 'info' ? (
         <div className="wizard-actions">
           <button type="button" style={buttonStyle} disabled={disabled} onClick={() => record(step, 'seen')}>
-            {labels.next}
+            {resolveNav(labels.next, navContext(index + 1))}
           </button>
         </div>
       ) : null}
