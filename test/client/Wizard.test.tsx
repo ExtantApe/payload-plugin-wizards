@@ -384,3 +384,74 @@ it('<Wizard> shows a step whose text is emoji, non-Latin or has a joiner', () =>
   expect(heading().textContent).toBe('👩\u200d🔬 火?')
   expect(btn('Yes')).toBeTruthy()
 })
+
+describe('<Wizard> Next and Back labels', () => {
+  const i1 = step({ key: 'i1', kind: 'info', question: 'Check the box' })
+  const i2 = step({ key: 'i2', kind: 'info', question: 'Register your kit' })
+  const i3 = step({ key: 'i3', kind: 'info', question: 'Send it back' })
+  const slots: WizardSlot[] = [{ step: i1 }, { step: i2 }, { step: i3 }]
+  const title = (slot: WizardSlot | undefined) => (slot && 'step' in slot ? slot.step.question : undefined)
+  const exact = (name: string) => screen.getByRole('button', { name })
+
+  it('keeps Next and Back as Next and Back by default', () => {
+    render(<Wizard slots={slots} renderCode={{}} onFinish={() => {}} />)
+    expect(exact('Next')).toBeTruthy()
+    fireEvent.click(exact('Next'))
+    expect(exact('Back')).toBeTruthy()
+  })
+
+  it('uses a string label unchanged', () => {
+    render(<Wizard slots={slots} renderCode={{}} onFinish={() => {}} labels={{ next: 'Continue', back: 'Previous' }} />)
+    fireEvent.click(exact('Continue'))
+    expect(exact('Previous')).toBeTruthy()
+  })
+
+  it('calls a function label with the target on the first, middle and last step', async () => {
+    const next = vi.fn((ctx: { target?: WizardSlot }) => (ctx.target ? `Next: ${title(ctx.target)}` : 'Finish'))
+    const back = vi.fn((ctx: { target?: WizardSlot }) => `Back to ${title(ctx.target)}`)
+    const onFinish = vi.fn()
+    render(<Wizard slots={slots} renderCode={{}} onFinish={onFinish} labels={{ next, back }} />)
+
+    // First step: Next names the second, no Back button.
+    expect(exact('Next: Register your kit').textContent).toBe('Next: Register your kit')
+    expect(screen.queryByRole('button', { name: /^Back/ })).toBeNull()
+    expect(next).toHaveBeenLastCalledWith(expect.objectContaining({ index: 0, total: 3, current: { step: i1 }, target: { step: i2 } }))
+
+    // Middle step: both name their neighbors.
+    fireEvent.click(exact('Next: Register your kit'))
+    expect(exact('Next: Send it back')).toBeTruthy()
+    expect(exact('Back to Check the box')).toBeTruthy()
+    expect(next).toHaveBeenLastCalledWith(expect.objectContaining({ index: 1, current: { step: i2 }, target: { step: i3 } }))
+    expect(back).toHaveBeenLastCalledWith(expect.objectContaining({ index: 1, total: 3, current: { step: i2 }, target: { step: i1 } }))
+
+    // Last step: Next has no target and says Finish; Back names the middle.
+    fireEvent.click(exact('Next: Send it back'))
+    expect(exact('Back to Register your kit')).toBeTruthy()
+    expect(next).toHaveBeenLastCalledWith(expect.objectContaining({ index: 2, current: { step: i3 }, target: undefined }))
+    await act(async () => {
+      fireEvent.click(exact('Finish'))
+    })
+    expect(onFinish).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes back to the slot the label named', () => {
+    render(<Wizard slots={slots} renderCode={{}} onFinish={() => {}} labels={{ back: (ctx) => `Back to ${title(ctx.target)}` }} />)
+    fireEvent.click(exact('Next'))
+    fireEvent.click(exact('Back to Check the box'))
+    expect(heading().textContent).toBe('Check the box')
+  })
+
+  it('gives Back a code slot as its target', () => {
+    const mixed: WizardSlot[] = [{ code: 'find-kit' }, { step: i1 }]
+    render(
+      <Wizard
+        slots={mixed}
+        renderCode={{ 'find-kit': (ctx) => <button onClick={() => ctx.next()}>Found</button> }}
+        onFinish={() => {}}
+        labels={{ back: (ctx) => (ctx.target && 'code' in ctx.target ? `Back to ${ctx.target.code}` : 'Back') }}
+      />,
+    )
+    fireEvent.click(exact('Found'))
+    expect(exact('Back to find-kit')).toBeTruthy()
+  })
+})
