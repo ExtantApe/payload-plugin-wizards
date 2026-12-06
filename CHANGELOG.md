@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-06)
 
-Added: `labels.next` and `labels.back` on `<Wizard>` accept a function as well as a string. It gets `{ index, total, current, target }` and returns the button text, so a host can write "Next: Register your kit". `target` is the slot the button goes to (a step or a code slot), and is undefined for Next on the last screen, so the host can say "Finish". The visible text is the accessible name. Strings and the defaults ('Next', 'Back') behave as before. New exported types `WizardNavContext` and `WizardNavLabel`.
+**Security release: no. Host action: none.** Added: `labels.next` and `labels.back` on `<Wizard>` accept a function as well as a string. It gets `{ index, total, current, target }` and returns the button text, so a host can write "Next: Register your kit". `target` is the slot the button goes to (a step or a code slot), and is undefined for Next on the last screen, so the host can say "Finish". The visible text is the accessible name. Strings and the defaults ('Next', 'Back') behave as before. New exported types `WizardNavContext` and `WizardNavLabel`.
 
 Tested: 5 new component tests (default labels, a string label, a function label on the first, middle and last step for both Next and Back with the target each time, Back going to the slot it named, a code slot as target), 480 tests in all, plus the typecheck and the leak check. Not tested: a real browser or screen reader, a real site, a label function that throws or returns an empty string (the host owns that text).
 
