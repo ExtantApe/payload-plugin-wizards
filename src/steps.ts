@@ -206,7 +206,8 @@ export const assertGuarded = (o: Resolved, payload: Payload) => {
   const db = payload.db as unknown as Record<string, Method | undefined>
   for (const name of [...watched, ...checked, ...refused]) {
     const fn = db[name]
-    if (typeof fn === 'function' && !guarded.has(fn))
+    if (typeof fn !== 'function') throw new Error(`Wizards: the database adapter has no ${name}, so the scope can't be enforced.`)
+    if (!guarded.has(fn))
       throw new Error(`Wizards: the database adapter's ${name} is not the one this plugin wrapped, so the scope isn't enforced. Another plugin replaced or re-wrapped \`db\`. Put \`wizardsPlugin\` last among the plugins that touch \`db\`.`)
   }
   const steps = payload.config.collections.find((c) => c.slug === o.slug)
@@ -255,9 +256,19 @@ const beforeChange =
     if (next.kind === 'choice' && !(next.options as { label?: unknown }[]).every((x) => hasText(x?.label))) throw new Error('Each option in a choice step needs a label with words in it.')
     if (next.kind !== 'info' && !hasText(next.stopMessage)) throw new Error('A gate or choice step needs a stop message: what to do when the answer is No.')
     if (o.media && (next.video || next.captions)) {
-      const mime = async (v: unknown) => String(((await req.payload.findByID({ collection: o.media as CollectionSlug, id: idOf(v) as string, depth: 0, overrideAccess: !o.scope, req }).catch(() => null)) as { mimeType?: unknown } | null)?.mimeType ?? '')
-      if (next.video && !(await mime(next.video)).startsWith('video/')) throw new Error('The video needs to be a video file.')
-      if (next.captions && !/^text\/(vtt|plain)$/.test(await mime(next.captions))) throw new Error('The captions need to be a WebVTT (.vtt) file.')
+      const findMedia = async (v: unknown) =>
+        (await req.payload.findByID({ collection: o.media as CollectionSlug, id: idOf(v) as string, depth: 0, overrideAccess: !o.scope, req }).catch(() => null)) as { mimeType?: string; filename?: string } | null
+      if (next.video) {
+        const video = await findMedia(next.video)
+        if (!String(video?.mimeType ?? '').startsWith('video/')) throw new Error('The video needs to be a video file.')
+      }
+      if (next.captions) {
+        const captions = await findMedia(next.captions)
+        const { mimeType, filename } = captions ?? {}
+        if (mimeType !== 'text/vtt' && !(mimeType === 'text/plain' && typeof filename === 'string' && filename.toLowerCase().endsWith('.vtt'))) {
+          throw new Error('The captions need to be a WebVTT (.vtt) file.')
+        }
+      }
     }
     return data
   }
@@ -306,11 +317,11 @@ export const stepsCollection = (o: Resolved): CollectionConfig => ({
 /** Every flow: the site's own and those other plugins registered at `config.custom.wizardFlows`. One owner each. */
 export function flowsOf(payload: Payload): Record<string, Flow> {
   const o = configOf(payload)
-  const all: Record<string, Flow> = {}
-  const owner: Record<string, string> = {}
+  const all: Record<string, Flow> = Object.create(null)
+  const owner: Record<string, string> = Object.create(null)
   const add = (who: string, flows: Record<string, Flow>) => {
     for (const [k, f] of Object.entries(flows ?? {})) {
-      if (owner[k]) throw new Error(`Wizards: the flow "${k}" is registered by both ${owner[k]} and ${who}.`)
+      if (Object.hasOwn(all, k)) throw new Error(`Wizards: the flow "${k}" is registered by both ${owner[k]} and ${who}.`)
       if (!Array.isArray(f?.slots) || !f.slots.length) throw new Error(`Wizards: the flow "${k}" from ${who} has no slots.`)
       const groups = f.slots.flatMap((s) => ('steps' in s ? [s.steps] : []))
       // A group in two slots would ask each step twice, and no answer could pass.
@@ -321,7 +332,10 @@ export function flowsOf(payload: Payload): Record<string, Flow> {
   }
   add('the site', o.flows)
   const regs = payload.config.custom?.wizardFlows as FlowRegistration[] | undefined
-  for (const r of Array.isArray(regs) ? regs : []) add(String(r?.owner ?? 'a plugin'), r?.flows)
+  for (const r of Array.isArray(regs) ? regs : []) {
+    const label = String(r?.owner ?? '')
+    add(label.trim() ? label : 'a plugin', r?.flows)
+  }
   return all
 }
 
