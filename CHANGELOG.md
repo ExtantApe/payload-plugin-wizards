@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-12)
 
-Fixed three validation problems found in a test audit
+**Security release: yes. Host action: none.** Fixed problems found in a test audit.
+
+- A flow registration with an empty owner name can no longer replace an earlier flow. The error names both registrants.
+- Captions must be `text/vtt`, or `text/plain` with a `.vtt` file name.
+- The start-up check of the database adapter now fails when a checked method is missing, runs after every plugin's start-up code, and accepts an adapter with no bulk methods. A change to `payload.db` after start-up is still not detected.
 
 ## 0.1.2 (2026-12-06)
 
