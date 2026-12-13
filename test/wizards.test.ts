@@ -292,6 +292,39 @@ describe('more ways an answer check stays closed, and what it keeps', () => {
     expect((await answersFor(payload, { flow: 'kit-activation', answers })).ok).toBe(true) // the control
   })
 
+  it('refuses answers for a stored step of an unknown kind even with its current hash', async () => {
+    const doc = { key: 'old-kind', group: 'safety', kind: 'retired', question: 'Ready?', stopMessage: 'Stop here.' }
+    const args = { flow: 'kit-activation', answers: [{ key: doc.key, hash: contentHash(doc), value: 'yes' }] }
+    const spy = vi.spyOn(payload, 'find').mockResolvedValueOnce({ docs: [doc] } as never)
+    try {
+      expect(await answersFor(payload, args)).toEqual({ ok: false, problem: 'notYes', key: doc.key })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('refuses to read or check a flow when the plugin is not configured', async () => {
+    const site = { config: {}, find: vi.fn() }
+    await expect(flowSteps(site as never, { flow: 'f' })).rejects.toThrow(/plugin is not configured/)
+    expect(await answersFor(site as never, { flow: 'f', answers: [] })).toEqual({ ok: false, problem: 'unknownFlow' })
+    expect(site.find).not.toHaveBeenCalled()
+  })
+
+  it('records the flow, check time, and accepted answers', async () => {
+    const flow = 'kit-activation'
+    const answers = await yesTo(flow)
+    const before = Date.now()
+    const result = await answersFor(payload, { flow, answers })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.record.flow).toBe(flow)
+    expect(result.record.answers.map(({ key, hash, value }) => ({ key, hash, value }))).toEqual(answers)
+    const at = new Date(result.record.at)
+    expect(at.getTime()).toBeGreaterThanOrEqual(before)
+    expect(at.getTime()).toBeLessThanOrEqual(Date.now())
+    expect(result.record.at).toBe(at.toISOString())
+  })
+
   it('keeps only the key, hash, answer and question in the record, writes nothing, and adds no collection for answers', async () => {
     const answers = (await yesTo()).map((a) => ({ ...a, note: 'made-up extra the client sent', question: 'made-up wording from the client' }))
     const writes = (['create', 'updateOne', 'updateMany', 'upsert'] as const).map((name) => vi.spyOn(payload.db, name as 'create'))

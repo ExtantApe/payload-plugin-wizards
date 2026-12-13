@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { answersFor, flowSteps, wizardsPlugin, type Answer } from '../src/index.js'
-import { guardDb, ScopeError } from '../src/steps.js'
+import { guardDb, ScopeError, stepsCollection } from '../src/steps.js'
 
 // The schema builder loads graphql as CommonJS, so the test must too: two copies of the library refuse to work together.
 const { graphql } = createRequire(import.meta.url)('graphql') as typeof import('graphql')
@@ -518,6 +518,29 @@ describe('media is looked up as the caller', () => {
     const after = (await flowSteps(scoped, { flow: 'kit-activation', req: await reqOf(scoped, 'editorA') })).slots.flatMap((s) => ('step' in s ? [s.step] : []))
     expect(after.find((x) => x.key === 'has-video')!.video).toBeNull()
   })
+
+  it('checks access to the video and captions separately before showing either', async () => {
+    const aVideo = await file('a', 'separate-a.mp4', 'video/mp4')
+    const aVtt = await file('a', 'separate-a.vtt', 'text/vtt')
+    const bVideo = await file('b', 'separate-b.mp4', 'video/mp4')
+    const bVtt = await file('b', 'separate-b.vtt', 'text/vtt')
+    const data = { site: 'a', key: 'separate-media', question: 'Watched it?' }
+    await expect(make(scoped, 'editorA', { ...data, video: aVideo.id, captions: bVtt.id })).rejects.toThrow(/WebVTT/)
+    expect((await scoped.count({ collection: 'guided-steps' as never, where: { key: { equals: data.key } } as never, overrideAccess: true })).totalDocs).toBe(0)
+
+    const doc = await make(scoped, 'editorA', { ...data, video: aVideo.id, captions: aVtt.id })
+    const req = await reqOf(scoped, 'editorA')
+    const shown = async () => (await flowSteps(scoped, { flow: 'kit-activation', req })).slots.flatMap((s) => ('step' in s ? [s.step] : [])).find((s) => s.key === data.key)!
+    try {
+      expect((await shown()).video?.url).toMatch(/mp4$/)
+      for (const [video, captions] of [[aVideo.id, bVtt.id], [bVideo.id, aVtt.id]]) {
+        await scoped.db.updateOne({ collection: 'guided-steps' as never, id: doc.id, data: { site: 'a', video, captions } as never, req })
+        expect((await shown()).video).toBeNull()
+      }
+    } finally {
+      await scoped.delete({ collection: 'guided-steps' as never, id: doc.id, ...asUser('editorA') })
+    }
+  })
 })
 
 describe('start-up', () => {
@@ -781,6 +804,32 @@ describe('guardDb refuses what it can’t guard', () => {
     expect(new ScopeError('x').status).toBe(403)
     const wrapped = init(full) as Doc
     await expect(wrapped.create({ collection: 'guided-steps', data: { site: 'a' } })).rejects.toMatchObject({ status: 403, isPublic: true })
+  })
+
+  it('refuses every checked adapter write with no request before calling the adapter', async () => {
+    const find = vi.fn(fn)
+    const write = vi.fn(fn)
+    const wrapped = init({ find, create: write, updateOne: write, deleteOne: write, deleteMany: write }) as Doc
+    for (const name of ['create', 'updateOne', 'deleteOne', 'deleteMany']) {
+      await expect(wrapped[name]({ collection: 'guided-steps', data: { site: 'a' }, where: { id: { equals: 'x' } } })).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/needs `req`/) })
+    }
+    expect(find).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('the collection delete hook checks the requested id and scope before the adapter runs', async () => {
+    const count = vi.fn().mockResolvedValueOnce({ totalDocs: 0 }).mockResolvedValueOnce({ totalDocs: 1 })
+    const req = { payload: { count } }
+    const hook = stepsCollection(o).hooks!.beforeDelete![0]!
+    const args = { id: 'x', req } as never
+    await expect(hook(args)).rejects.toMatchObject({ status: 403 })
+    await expect(hook(args)).resolves.toBeUndefined()
+    expect(count).toHaveBeenCalledWith({
+      collection: 'guided-steps',
+      where: { and: [{ id: { equals: 'x' } }, { site: { equals: 'a' } }] },
+      overrideAccess: true,
+      req,
+    })
   })
 
   it('hands the adapter a where with the scope in it and no id, so the write itself stays inside the scope', async () => {

@@ -38,6 +38,20 @@ const btn = (name: string) => screen.getByRole('button', { name: new RegExp(`^${
 const heading = () => screen.getByRole('heading', { level: 2 })
 
 describe('<Wizard>', () => {
+  it('leaves focus outside the wizard on first render', () => {
+    const view = render(<div><button type="button">Open the wizard</button></div>)
+    const opener = btn('Open the wizard')
+    opener.focus()
+    view.rerender(
+      <div>
+        <button type="button">Open the wizard</button>
+        <Wizard slots={[{ step: gateA }]} renderCode={{}} onFinish={() => {}} />
+      </div>,
+    )
+    expect(heading().textContent).toBe('Question a?')
+    expect(document.activeElement).toBe(opener)
+  })
+
   it('shows one question per screen and moves focus to the heading', () => {
     render(<Wizard slots={[{ step: gateA }, { step: gateB }]} renderCode={{}} onFinish={() => {}} />)
     expect(screen.getAllByRole('heading')).toHaveLength(1)
@@ -453,5 +467,24 @@ describe('<Wizard> Next and Back labels', () => {
     )
     fireEvent.click(exact('Found'))
     expect(exact('Back to find-kit')).toBeTruthy()
+  })
+
+  it('names a code target on Next and lets that code screen supply its own controls', () => {
+    const mixed: WizardSlot[] = [{ step: i1 }, { code: 'find-kit' }]
+    const next = vi.fn(({ target }: { target?: WizardSlot }) => (target && 'code' in target ? `Next: ${target.code}` : 'Finish'))
+    render(
+      <Wizard
+        slots={mixed}
+        renderCode={{ 'find-kit': (ctx) => <button onClick={() => ctx.next()}>Found</button> }}
+        onFinish={() => {}}
+        labels={{ next }}
+      />,
+    )
+    expect(exact('Next: find-kit').textContent).toBe('Next: find-kit')
+    expect(next).toHaveBeenLastCalledWith({ index: 0, total: 2, current: mixed[0], target: mixed[1] })
+    next.mockClear()
+    fireEvent.click(exact('Next: find-kit'))
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Found', 'Back'])
+    expect(next).not.toHaveBeenCalled()
   })
 })
