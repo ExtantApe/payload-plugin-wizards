@@ -19,9 +19,10 @@ export const wizardsPlugin =
       collections: [...(config.collections ?? []), stepsCollection(o)],
       onInit: async (payload) => {
         flowsOf(payload)
-        assertGuarded(o, payload)
         if (o.scope && !o.scope.indexWith?.length) payload.logger.warn('Wizards: scope is set without indexWith, so two sites can’t use the same step key. Add indexWith (and the field) if sites share keys.')
         await config.onInit?.(payload)
+        // Checked last, so a replacement made by another plugin's start-up is seen too.
+        assertGuarded(o, payload)
       },
     }
   }
