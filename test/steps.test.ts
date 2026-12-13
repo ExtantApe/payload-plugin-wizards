@@ -1,6 +1,7 @@
 import type { Config, Payload } from 'payload'
 import { describe, expect, it, vi } from 'vitest'
 
+import { wizardsPlugin } from '../src/plugin.js'
 import { assertGuarded, flowsOf, guardDb, stepsCollection } from '../src/steps.js'
 import type { FlowRegistration, Resolved } from '../src/types.js'
 
@@ -66,13 +67,36 @@ describe('scoped adapter start-up', () => {
   const payloadWith = (db: ReturnType<typeof wrappedAdapter>) =>
     ({ db, config: { collections: [] } }) as unknown as Payload
 
-  it.each(['create', 'updateMany', 'find'] as const)('refuses a wrapped adapter missing %s', (name) => {
+  it.each(['create', 'find'] as const)('refuses a wrapped adapter missing %s', (name) => {
     const db = wrappedAdapter()
     delete db[name]
     expect(() => assertGuarded(scoped, payloadWith(db))).toThrow(new RegExp(`no ${name}`))
   })
 
+  it.each(['updateMany', 'upsert'] as const)('accepts a wrapped adapter with no %s, since there is nothing to bypass', (name) => {
+    const db = wrappedAdapter()
+    delete db[name]
+    expect(() => assertGuarded(scoped, payloadWith(db))).not.toThrow()
+  })
+
   it('accepts a complete wrapped adapter', () => {
     expect(() => assertGuarded(scoped, payloadWith(wrappedAdapter()))).not.toThrow()
+  })
+})
+
+describe('start-up order', () => {
+  it('sees a replacement made by an earlier plugin’s start-up code', async () => {
+    const fn = async () => ({})
+    const raw = { find: fn, create: fn, updateOne: fn, deleteOne: fn, deleteMany: fn, updateMany: fn, upsert: fn }
+    const db = { init: () => raw } as unknown as Config['db']
+    const earlier = {
+      db,
+      collections: [{ slug: 'media', upload: true, fields: [] }],
+      onInit: async (p: Payload) => { (p.db as unknown as Record<string, unknown>).create = fn },
+    } as unknown as Config
+    const out = wizardsPlugin({ flows: {}, access: { edit: () => true }, scope: { where: () => ({ site: { equals: 'a' } }) } })(earlier) as Config
+    const adapter = (out.db.init as (a: unknown) => unknown)({}) as Record<string, unknown>
+    const payload = { db: adapter, config: { custom: out.custom, collections: out.collections }, logger: { warn: () => {} } } as unknown as Payload
+    await expect(out.onInit!(payload)).rejects.toThrow(/not the one this plugin wrapped/)
   })
 })

@@ -206,6 +206,8 @@ export const assertGuarded = (o: Resolved, payload: Payload) => {
   const db = payload.db as unknown as Record<string, Method | undefined>
   for (const name of [...watched, ...checked, ...refused]) {
     const fn = db[name]
+    // An adapter with no bulk method has nothing to bypass, and guardDb leaves it alone too.
+    if (fn === undefined && (refused as readonly string[]).includes(name)) continue
     if (typeof fn !== 'function') throw new Error(`Wizards: the database adapter has no ${name}, so the scope can't be enforced.`)
     if (!guarded.has(fn))
       throw new Error(`Wizards: the database adapter's ${name} is not the one this plugin wrapped, so the scope isn't enforced. Another plugin replaced or re-wrapped \`db\`. Put \`wizardsPlugin\` last among the plugins that touch \`db\`.`)
